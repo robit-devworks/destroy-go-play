@@ -362,6 +362,7 @@
   }
   // 作者のほかのゲーム（スワリタイ）へのリンク。押した数を数える
   if ($('#other-game')) $('#other-game').addEventListener('click', () => track('スワリタイへ（記録タブ）'));
+  if ($('#other-game2')) $('#other-game2').addEventListener('click', () => track('オイコシタイへ（記録タブ）')); // 2026-11-24・本人
   // 版番号と、不具合・感想の送り先（版・設定・端末を書き込んだ状態で開く）
   $('#version').textContent = ED.version ? `v${ED.version}${FREE ? '（無料版）' : ''}` : '';
   if (ED.feedback) {
