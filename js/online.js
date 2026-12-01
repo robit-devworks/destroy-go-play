@@ -148,6 +148,7 @@
       async unlinkGoogle() { sessionStorage.removeItem('destroy-go-local-linked'); },
       async saveProfile(v) { const all = JSON.parse(localStorage.getItem('destroy-go-local-users') || '{}'); all[me] = { ...(all[me] || {}), ...v }; localStorage.setItem('destroy-go-local-users', JSON.stringify(all)); },
       async loadProfile() { return JSON.parse(localStorage.getItem('destroy-go-local-users') || '{}')[me] || null; },
+      async abyssVote(f, v) { const all = JSON.parse(localStorage.getItem('destroy-go-local-abyss') || '{}'); all[me + '/b' + f] = v; localStorage.setItem('destroy-go-local-abyss', JSON.stringify(all)); },
       async seasonResults(id) { return JSON.parse(localStorage.getItem('destroy-go-local-season-' + id) || 'null'); },
       async founders() { const v = JSON.parse(localStorage.getItem('destroy-go-local-founders') || '{}'); return { count: v.count || 0, list: v.list || {} }; },
       async claimFounder(max) {
@@ -383,6 +384,8 @@
       async switchTo(credential) { await auth.signInWithCredential(credential); }, // 前の記録に切り替える（ページを読み直して使う）
       async saveProfile(v) { db.goOnline(); return db.ref('users/' + me).update({ ...v, t: fb.database.ServerValue.TIMESTAMP }); },
       async loadProfile() { db.goOnline(); return (await db.ref('users/' + me).get()).val(); },
+      // 深淵層のアンケート（その階の CPU の強さ）。書くだけで、読むのは GitHub Actions（tools/online/abyss-survey.js）
+      async abyssVote(f, v) { db.goOnline(); return db.ref('abyssSurvey/' + me + '/b' + f).set({ ...v, t: fb.database.ServerValue.TIMESTAMP }); },
       // シーズンの結果（締め切りで GitHub Actions が書く）：{ closed, results: { uid: { rank, name, r } } }。まだなら null
       async seasonResults(id) { db.goOnline(); return (await db.ref('seasons/s' + id).get()).val(); },
       async founders() { db.goOnline(); const v = (await db.ref('founders').get()).val() || {}; return { count: v.count || 0, list: v.list || {} }; },
@@ -474,6 +477,7 @@
     useCode(code) { return tp.useCode(code); },
     async saveProfile(v) { return (await transport()).saveProfile(v); },
     async loadProfile() { return withTimeout(transport().then((t) => t.loadProfile()), LIMIT); },
+    async abyssVote(f, v) { return withTimeout(transport().then((t) => t.abyssVote(f, v)), LIMIT); },
   };
   root.Online = Online;
 })(this);

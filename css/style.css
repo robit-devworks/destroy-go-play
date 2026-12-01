@@ -1339,3 +1339,24 @@ body, button, input, select, textarea { font-family: var(--px-font); }
 .rank-card .fx-tag { top: 8px; }
 .rank-card .watch-tag { top: 40px; }
 @media (max-height: 720px) { .rank-card .fx-tag { top: 5px; } .rank-card .watch-tag { top: 33px; } .rank-card .home-tile.wide { min-height: 92px; } }
+
+/* 強い CPU（KataGo）を読み込む前の確認 */
+.kg-pop { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, 0.7); }
+.kg-box { width: min(420px, 100%); padding: 16px 18px; border-radius: 14px; background: var(--panel); border: 1px solid rgba(180, 120, 255, 0.5); box-shadow: 0 0 30px rgba(150, 80, 255, 0.4); font-size: 14px; line-height: 1.7; }
+.kg-box > b { display: block; font-size: 17px; color: #e0c8ff; margin-bottom: 6px; }
+.kg-box p { margin: 6px 0; }
+.kg-box p b { color: var(--accent2); }
+.kg-box .kg-note { font-size: 12px; color: var(--muted); }
+.kg-btns { display: flex; gap: 8px; margin-top: 12px; }
+.kg-btns button { flex: 1; }
+/* 深淵層のアンケート */
+.dj-vote { margin: 10px 0 0; padding: 8px; border-radius: 10px; border: 1px dashed rgba(180, 120, 255, 0.5); background: rgba(40, 10, 70, 0.35); }
+.dj-vote p { margin: 0 0 6px; font-size: 13px; font-weight: 700; color: #e0c8ff; }
+.dj-vote div { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+.dj-vote .chip { padding: 5px 10px; font-size: 13px; }
+/* 深淵層の碁盤（13路・19路） */
+.dj-abyss-size { justify-content: center; margin: 0 0 8px; }
+.dj-abyss-size span { color: #c9a8ff; }
+.dj-abyss-size .chip small { margin-left: 4px; font-size: 10px; color: var(--accent2); }
+.dj-abyss-note { margin: -2px 0 8px; padding: 6px 10px; border-radius: 8px; font-size: 12px; line-height: 1.6; color: #e0d0f0; background: rgba(60, 20, 90, 0.45); border: 1px solid rgba(170, 110, 255, 0.35); }
+.kg-box a { color: var(--accent2); }

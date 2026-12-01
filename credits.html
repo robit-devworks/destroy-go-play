@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>クレジット｜デストロイ碁</title>
+  <meta name="robots" content="noindex">
+  <style>
+    :root { --bg: #0b0710; --panel: #19121f; --text: #f5eefa; --muted: #a798b0; --accent: #ffcc33; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font-family: 'Hiragino Sans', 'Yu Gothic', 'Noto Sans JP', system-ui, sans-serif; line-height: 1.8; }
+    main { max-width: 720px; margin: 0 auto; padding: 32px 16px 64px; }
+    h1 { font-size: 24px; margin: 0 0 4px; color: var(--accent); }
+    h2 { font-size: 17px; margin: 32px 0 8px; padding-left: 10px; border-left: 4px solid #ff3b2f; }
+    p, li { font-size: 15px; }
+    ul { padding-left: 22px; }
+    .muted { color: var(--muted); font-size: 13px; }
+    a { color: var(--accent); word-break: break-all; }
+    .back { display: inline-block; margin-top: 32px; padding: 10px 22px; border-radius: 999px; background: #d4001a; color: #fff; text-decoration: none; font-weight: 700; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>クレジット</h1>
+  <p class="muted">デストロイ碁　運営：ROBIT</p>
+
+  <h2>音楽</h2>
+  <ul><li>魔王魂（<a href="https://maou.audio/" target="_blank" rel="noopener">https://maou.audio/</a>）</li></ul>
+
+  <h2>迷宮の CPU（囲碁 AI）</h2>
+  <p>破壊の迷宮の B6F から下（B6F〜B18F）の CPU は、囲碁 AI「KataGo」のニューラルネットで考えています。計算はお使いの端末の中で行います。</p>
+  <ul>
+    <li><b>KataGo</b> by David J Wu ("lightvector")：<a href="https://github.com/lightvector/KataGo" target="_blank" rel="noopener">https://github.com/lightvector/KataGo</a></li>
+    <li>B18F のネット（kata1-b18c384nbt）：KataGo Neural Network License（Copyright 2026 David J Wu ("lightvector")）<br><a href="https://katagotraining.org/network_license/" target="_blank" rel="noopener">https://katagotraining.org/network_license/</a></li>
+    <li>B6F〜B17F のネット（g170-b6c96）：CC0（<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">https://creativecommons.org/publicdomain/zero/1.0/</a>）</li>
+    <li>ブラウザで動かすエンジン：<b>web-katrain</b>（MIT License・Copyright (c) 2026 Web KatRain Contributors）<br><a href="https://github.com/Sir-Teo/web-katrain" target="_blank" rel="noopener">https://github.com/Sir-Teo/web-katrain</a></li>
+    <li>TensorFlow.js（Apache License 2.0・Copyright Google LLC）：<a href="https://github.com/tensorflow/tfjs" target="_blank" rel="noopener">https://github.com/tensorflow/tfjs</a></li>
+    <li>pako（MIT License・Copyright (C) 2014-2017 by Vitaly Puzrin and Andrei Tuputcyn）：<a href="https://github.com/nodeca/pako" target="_blank" rel="noopener">https://github.com/nodeca/pako</a></li>
+  </ul>
+  <p>それぞれのライセンスの全文：<a href="katago/THIRD-PARTY-LICENSES.txt" target="_blank" rel="noopener">katago/THIRD-PARTY-LICENSES.txt</a></p>
+
+  <h2>そのほか</h2>
+  <ul>
+    <li>オンライン対戦：Google Firebase</li>
+    <li>文字：Google Fonts（Dela Gothic One・Black Ops One・DotGothic16）</li>
+  </ul>
+
+  <a class="back" href="./">ゲームに戻る</a>
+</main>
+</body>
+</html>

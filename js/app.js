@@ -1459,7 +1459,106 @@
   let cpuSide = 0, cpuLevelInGame = 3, cpuToken = 0, aiSeq = 0, cpuLow = 0, cpuResignInGame = true;
   const aiWorker = GoAI.createWorker(), aiWaiting = new Map();
   if (aiWorker) aiWorker.onmessage = (e) => { const f = aiWaiting.get(e.data.id); aiWaiting.delete(e.data.id); if (f) f(e.data); };
+  // ---------- 強い CPU（KataGo）：迷宮の B6F から下で使う（2026-12・本人と決めた。B1F〜B5F は今までの CPU） ----------
+  // B6F〜B9F は手加減した KataGo（今までの Lv9 が弱すぎた：CPU Lv9 に勝った 35・負けた 9）。深淵層 B10F〜 は本気
+  // KataGo のエンジンは web-katrain（MIT）のものを katago/ にまとめて置いている（作り方は tools/katago/README.md）。
+  // 小さいモデル（b6・約 4MB）はゲームと一緒に置き、最深部 B18F だけ強いモデル（b18・約 96MB）を KataGo の公式の置き場から読む。
+  // 読み込む前に本人に聞く。動かない端末では、ふつうの CPU と「練習」（記録・称号なし）にする
+  const KG = {
+    small: 'katago/models/g170-b6c96.bin.gz',
+    big: 'https://media.katagotraining.org/uploaded/networks/models/kata1/kata1-b18c384nbt-s9996604416-d4316597426.bin.gz',
+    from: 6, // この階から KataGo
+    // 階ごとの考える量（多いほど強い）。WebGPU が使えない端末では 4 分の 1 にする
+    visits: { 6: 1, 7: 1, 8: 1, 9: 4, 10: 8, 11: 16, 12: 32, 13: 64, 14: 100, 15: 160, 16: 250, 17: 400, 18: 200 },
+    // 手加減（B6F〜B8F。B9F は手加減なし）：t＝第一感をどれだけ平らにして選ぶか（大きいほど悪い手も選ぶ）、b＝上位 10 手からでたらめに選ぶ割合。
+    // AI 同士（デストロイルール・今までの Lv9 と）で決めた：9 路は t=1 で五分、t=0.8 以下でほぼ全勝。t=1.6 以上や b を入れると Lv9 に負ける。
+    // 13 路では t=1 が Lv9 に 2 敗だったので、B6F は 0.85 に少しゆるめた（2026-12）
+    weak: { 6: { t: 0.85, b: 0 }, 7: { t: 0.7, b: 0 }, 8: { t: 0.4, b: 0 } },
+  };
+  const usesKg = (lv) => lv >= KG.from;
+  // 手加減：KataGo の第一感（policy）から、強さに合わせて手を選び直す。打てない手になったら KataGo の一番の手
+  function kgWeaken(r, w) {
+    if (!w || !r.policy || r.policy.length !== SIZE * SIZE + 1) return r.move;
+    const pol = r.policy, cand = [];
+    for (let p = 0; p < SIZE * SIZE; p++) if (pol[p] > 0) cand.push(p);
+    if (!cand.length) return r.move;
+    cand.sort((a, b) => pol[b] - pol[a]);
+    let pick;
+    if (Math.random() < w.b) pick = cand[Math.floor(Math.random() * Math.min(10, cand.length))];
+    else {
+      const ws = cand.map((p) => Math.pow(pol[p], 1 / w.t)), sum = ws.reduce((a, b) => a + b, 0);
+      let x = Math.random() * sum; pick = cand[cand.length - 1];
+      for (let i = 0; i < cand.length; i++) { x -= ws[i]; if (x <= 0) { pick = cand[i]; break; } }
+    }
+    const t = game.tryPlay(pick);
+    return t && t.ok ? pick : r.move;
+  }
+  let kgMod = null, kgModel = '', kgBackend = '', kgPractice = false;
+  const kgFailed = new Set();
+  const kgUrl = (lv) => new URL(lv >= 18 ? KG.big : KG.small, location.href).href;
+  const kgReady = (lv) => kgModel === kgUrl(lv);
+  // 深淵層に入る前に呼ぶ。読み込めたら（または練習にしたら）go() を呼ぶ
+  function kgPrepare(lv, go) {
+    const url = kgUrl(lv), big = lv >= 18;
+    if (kgFailed.has(url)) { kgPractice = true; go(); return; }
+    if (kgReady(lv)) { kgPractice = false; go(); return; }
+    const load = async () => {
+      toast(big ? '🧠 最強の CPU を読み込み中…（約 100MB）' : '🧠 強い CPU を読み込み中…');
+      try {
+        kgMod = kgMod || (await import(new URL('katago/katago.js', location.href).href));
+        const r = await kgMod.ensure(url);
+        kgBackend = r.backend;
+        if (big && kgBackend !== 'webgpu') throw new Error('b18 は WebGPU がないと遅すぎる');
+        kgModel = url; kgPractice = false;
+        track(`強い CPU を読み込んだ（${big ? 'b18' : 'b6'}・${kgBackend}）`);
+      } catch (e) {
+        kgFailed.add(url); kgPractice = true;
+        track(`強い CPU が動かなかった（${big ? 'b18' : 'b6'}）`);
+        toast('この端末では強い CPU が動かないので、ふつうの CPU と練習します（記録は残りません）');
+      }
+      go();
+    };
+    let ok = '';
+    try { ok = localStorage.getItem('destroy-go-kg-ok') || ''; } catch (e) { /* 無視 */ }
+    if (ok === 'big' || (ok === 'small' && !big)) { load(); return; }
+    const pop = document.createElement('div');
+    pop.className = 'kg-pop';
+    pop.innerHTML = `<div class="kg-box"><b>🧠 ${big ? '最強の CPU' : '強い CPU'}を読み込みます</b>
+      <p>B6F から下の CPU は、本物の囲碁 AI「KataGo」で考えます。はじめに約 <b>${big ? '100MB' : '6MB'}</b> をダウンロードします${big ? '（Wi-Fi をおすすめします）' : ''}。</p>
+      <p class="kg-note">${big ? `${abyssSize() === 19 ? '19路の B18F は特に重く、' : ''}スマホよりパソコンのほうが速く考えます。` : ''}動かない端末では、ふつうの CPU と練習できます（そのときは記録が残りません）。</p>
+      <p class="kg-note">囲碁 AI：KataGo（lightvector）・web-katrain　<a href="credits.html" target="_blank" rel="noopener">クレジット</a></p>
+      <div class="kg-btns"><button class="sub-btn" data-k="no">やめる</button><button class="sub-btn accent" data-k="yes">読み込む</button></div></div>`;
+    pop.addEventListener('click', (e) => {
+      const k = e.target.closest('button') && e.target.closest('button').dataset.k;
+      if (!k) return;
+      pop.remove();
+      if (k !== 'yes') { openDojo(); return; }
+      try { localStorage.setItem('destroy-go-kg-ok', big ? 'big' : 'small'); } catch (err) { /* 無視 */ }
+      load();
+    });
+    document.body.appendChild(pop);
+  }
+  // KataGo に渡す盤面：今の盤と、直前の局面・直前の手（コウや流れの判断に使う）
+  function kgAsk(lv) {
+    const snaps = game.history.slice(-5).concat([game.snapshot()]), moves = [];
+    for (let i = 0; i < snaps.length - 1; i++) moves.push({ p: snaps[i + 1].lastMove, c: snaps[i].turn });
+    const prevBoards = game.history.slice(-2).map((h) => Array.from(h.board));
+    let visits = KG.visits[lv] || 50;
+    if (kgBackend !== 'webgpu') visits = Math.max(8, Math.round(visits / 4));
+    // デストロイルールにはコミがない。白の有利は最初の HP の上乗せ（13 路なら +2）だけなので、それをコミとして伝える
+    // （コミ 6.5 のままだと、白の KataGo が「6.5 目リードしている」と思って手をゆるめる）
+    const komi = dstate ? DestroyRule.config(SIZE, dstate.advanced !== false).white : game.komi;
+    const w = KG.weak[lv];
+    return kgMod.chooseMove({ size: SIZE, board: Array.from(game.board), turn: game.turn, komi, prevBoards, moves }, { visits, maxTimeMs: 12000, wantPolicy: !!w })
+      .then((r) => Object.assign(r, { move: kgWeaken(r, w) }));
+  }
   function askAI(msg) {
+    if (msg.type === 'move' && usesKg(curFloor) && !kgPractice && kgReady(curFloor)) {
+      return kgAsk(curFloor).catch(() => { // 途中で止まったら、その手だけふつうの CPU で打つ
+        toast('強い CPU が止まったので、この手はふつうの CPU が打ちます');
+        return GoAI.chooseMove(msg.state, msg.level);
+      });
+    }
     return new Promise((resolve) => {
       const id = ++aiSeq;
       if (aiWorker) { aiWaiting.set(id, resolve); aiWorker.postMessage({ ...msg, id }); return; }
@@ -2010,16 +2109,20 @@
   // 深淵層：CPU にハンデ（置き石・HP）を付け、ルールをデストロイにする。もとの設定は覚えておき、迷宮を出たら戻す（保存はしない）
   let curFloor = 0; // 迷宮の何階で戦っているか（0：迷宮の外）
   let stageSaved = null;
+  // 深淵層の碁盤：13 路か 19 路を、深淵層の欄で選ぶ（2026-12・本人。9 路は狭すぎるので選べない）。B1F〜B9F の碁盤とは別に覚えておく
+  const abyssSize = () => { try { return localStorage.getItem('destroy-go-abyss-size') === '19' ? 19 : 13; } catch (e) { return 13; } };
   function setAbyss(f) {
     const a = ABYSS[f];
-    if (!stageSaved) stageSaved = { mode, handicap, hcWho, hpBonus, hpBonusColor };
-    mode = 'destroy'; handicap = a.hc; hcWho = 'cpu'; hpBonus = a.hp;
+    if (!stageSaved) stageSaved = { mode, handicap, hcWho, hpBonus, hpBonusColor, size: SIZE };
+    SIZE = abyssSize(); // 深淵層は 13 路か 19 路（2026-12・本人）。設定の碁盤は変えない
+    // KataGo なら置き石も HP の上乗せもなし（強さは考える量だけで決める・2026-12 本人）。練習（ふつうの CPU）のときだけ前のハンデ
+    mode = 'destroy'; handicap = kgPractice ? a.hc : 0; hcWho = 'cpu'; hpBonus = kgPractice ? a.hp : 0;
     hpBonusColor = a.hc ? BLACK : otherColor(humanColor); // HP を上乗せするのは CPU の色（置き石があれば CPU が黒）
   }
   function clearStage() {
     curFloor = 0;
     if (!stageSaved) return;
-    ({ mode, handicap, hcWho, hpBonus, hpBonusColor } = stageSaved); stageSaved = null;
+    ({ mode, handicap, hcWho, hpBonus, hpBonusColor } = stageSaved); SIZE = stageSaved.size || SIZE; stageSaved = null;
     renderMode(); renderRules();
   }
   function renderDojoHome() {
@@ -2027,7 +2130,7 @@
     if (dojoCleared(18)) { unlockAll(); if (CLEAR_READY) grantFx('clear'); }
     const n = dojoCount(), t = DOJO_TITLES[dojoTitleLv()];
     const a = abyssCount();
-    if (dojoLocked(10)) { $('#dojo-note').textContent = '🔧 B1F〜B4F のみ（B5F から下は調整中）'; return; }
+    if (dojoLocked(10)) { $('#dojo-note').textContent = `${n} / 9 階 突破${t ? `・${t}` : ''}`; return; } // 深淵層は準備中
     $('#dojo-note').textContent = a >= 9 ? `深淵層まで完全制覇！${t ? `（${t}）` : ''}` : abyssOpen() ? `深淵層 ${a} / 9 階 突破${t ? `・${t}` : ''}` : `${n} / 9 階 突破${t ? `・${t}` : ''}`;
   }
   // 結果の画面：CPU 戦なら、ボスを倒したか（星・称号・撃破カード）と、勝ち抜き戦の続き
@@ -2037,6 +2140,11 @@
     if (!cpuSide || net) return;
     $('#btn-again').textContent = 'もう一局';
     const lv = curFloor > 9 ? curFloor : cpuLevelInGame, boss = BOSSES[lv], win = winner && isMine(winner);
+    if (usesKg(curFloor) && kgPractice) { // 強い CPU が動かない端末での練習：記録・称号はなし
+      box.innerHTML = `<p class="dj-lose">${win ? '練習で勝った！' : '練習で負けた…'}</p><p class="dj-tip">この端末では強い CPU が動かないため、記録は残りません。パソコンなら本番に挑戦できます</p>`;
+      box.hidden = false; track(`迷宮 B${lv}F の練習（${win ? '勝ち' : '負け'}）`);
+      return;
+    }
     track(win ? (curFloor ? `迷宮 B${lv}F を撃破` : `CPU Lv${lv} に勝った`) : (curFloor ? `迷宮 B${lv}F で負けた` : `CPU Lv${lv} に負けた`));
     let html = '', shown = 0;
     if (win) {
@@ -2061,7 +2169,7 @@
       }
       html += `<button id="dj-card" class="dj-card">📷 撃破カードをシェア</button>`;
       // 迷宮から挑んだときは、そのまま次の階へ進める（ノンストップ潜行は下で別に扱う）
-      const nx = lv < 9 ? lv + 1 : lv === 9 ? 10 : lv < 18 ? lv + 1 : 0;
+      const nx = lv < 9 ? lv + 1 : lv === 9 ? (dojoLocked(10) ? 0 : 10) : lv < 18 ? lv + 1 : 0; // 深淵層が準備中なら B9F で止める
       if (curFloor && !gauntlet && nx) { dojoNext = nx; $('#btn-again').textContent = `▼ B${nx}F へ進む`; html += `<button id="dj-retry" class="dj-card">↻ この階にもう一度</button>`; }
     } else if (!gauntlet) html += `<p class="dj-lose">B${lv}F ${boss} に敗れた…</p>`;
     if (gauntlet && lv <= 9) {
@@ -2080,13 +2188,30 @@
     }
     // 次の階のルール（表の階だけ。深淵層はデストロイ固定）
     const nextLv = dojoNext || (gauntlet && gauntlet.next);
-    if (nextLv && nextLv <= 9) html += `<div class="dj-rule dj-next-rule"><span>次のルール</span>${HOME_SET.rule.list().map(([v, label]) => `<button class="chip rule-chip" data-v="${v}" aria-pressed="${v === HOME_SET.rule.now()}">${label}</button>`).join('')}</div>`;
+    if (nextLv && nextLv <= 9) html += `<div class="dj-rule dj-next-rule"><span>次のルール</span>${HOME_SET.rule.list().map(([v, label]) => `<button class="chip rule-chip" data-v="${v}" aria-pressed="${v === HOME_SET.rule.now()}">${label}</button>`).join('')}</div>`
+      + (gauntlet ? '' : `<div class="dj-rule dj-next-rule dj-next-size"><span>次の碁盤</span>${HOME_SET.size.list().slice().reverse().map(([v, label]) => `<button class="chip rule-chip" data-v="${v}" aria-pressed="${v === (nextSize || SIZE)}">${label}</button>`).join('')}</div>`);
+    // B6F から下（KataGo）のアンケート：その階の強さを 1 回だけ聞く（2026-12・本人。答えは Firebase の abyssSurvey と GoatCounter）
+    const voted = abyssVoted();
+    if (usesKg(curFloor) && !voted[lv]) html += `<div class="dj-vote"><p>B${lv}F の CPU の強さは？</p><div>${ABYSS_VOTE.map(([v, label]) => `<button class="chip" data-v="${v}">${label}</button>`).join('')}</div></div>`;
     box.innerHTML = html; box.hidden = false;
+    box.querySelectorAll('.dj-vote .chip').forEach((b) => { b.onclick = () => abyssVote(lv, b.dataset.v, win, b.closest('.dj-vote')); });
     if (win) $('#dj-card').onclick = () => dojoCard(lv, shown);
     if ($('#dj-ns-card')) $('#dj-ns-card').onclick = () => nonstopCard();
-    if ($('#dj-retry')) $('#dj-retry').onclick = () => { $('#modal').classList.remove('show'); dojoNext = 0; startDojo(lv); };
-    box.querySelectorAll('.dj-next-rule .chip').forEach((b) => { b.onclick = () => { HOME_SET.rule.pick(b.dataset.v); box.querySelectorAll('.dj-next-rule .chip').forEach((c) => c.setAttribute('aria-pressed', c.dataset.v === HOME_SET.rule.now())); }; });
+    if ($('#dj-retry')) $('#dj-retry').onclick = () => { $('#modal').classList.remove('show'); dojoNext = 0; if (lv <= 9) applyNextSize(); startDojo(lv); };
+    box.querySelectorAll('.dj-next-rule:not(.dj-next-size) .chip').forEach((b) => { b.onclick = () => { HOME_SET.rule.pick(b.dataset.v); box.querySelectorAll('.dj-next-rule:not(.dj-next-size) .chip').forEach((c) => c.setAttribute('aria-pressed', c.dataset.v === HOME_SET.rule.now())); }; });
+    // 次の碁盤は、今の盤を描き終えてから変える（「次の階へ」「この階にもう一度」を押したとき）
+    box.querySelectorAll('.dj-next-size .chip').forEach((b) => { b.onclick = () => { nextSize = +b.dataset.v; box.querySelectorAll('.dj-next-size .chip').forEach((c) => c.setAttribute('aria-pressed', +c.dataset.v === nextSize)); }; });
     renderDojoHome();
+  }
+  const ABYSS_VOTE = [['weak', '弱い'], ['ok', 'ちょうどいい'], ['strong', '強すぎる']];
+  function abyssVoted() { try { return JSON.parse(localStorage.getItem('destroy-go-abyss-vote') || '{}'); } catch (e) { return {}; } }
+  function abyssVote(lv, v, win, el) {
+    const all = abyssVoted(); all[lv] = v;
+    try { localStorage.setItem('destroy-go-abyss-vote', JSON.stringify(all)); } catch (e) { /* 無視 */ }
+    const label = (ABYSS_VOTE.find((a) => a[0] === v) || [])[1] || v;
+    track(`深淵層アンケート B${lv}F：${label}`);
+    if (Online.available()) Online.abyssVote(lv, { r: v, w: !!win, n: SIZE, b: kgBackend || '', v: ED.version || '' }).catch(() => {});
+    if (el) el.innerHTML = '<p>ありがとう！ 強さの調整に使います</p>';
   }
   // 撃破カード：倒したボス・星・称号を 1 枚の画像にして共有する
   async function dojoCard(lv, stars) {
@@ -2149,7 +2274,9 @@
   // 迷宮の画面：B1F〜B9F を上から下へ（階段を下りる）。押すとその階のボスと対局。ルールもここで選べる。ノンストップ潜行もここから
   // 破壊の迷宮のメンテナンス：CPU の終盤の動きを直している間は、B1F〜B4F（決まりごとで打つ CPU）だけ遊べる。
   // B5F から下・深淵層・ノンストップ潜行は調整中（開発者と ?dojo=test は全部遊べる）。記録はそのまま残る。直したら false に
-  const DOJO_MAINT = true, DOJO_OPEN_TO = 4;
+  // 深淵層（B10F〜）は、KataGo の強い CPU を入れるまで閉じておく（2026-12-01・本人：弱い CPU で突破されると称号の値打ちが下がるため）。
+  // B1F〜B9F とノンストップ潜行は、CPU の終盤の直し（自分の地を埋めない）を入れて開けた
+  const DOJO_MAINT = false, DOJO_OPEN_TO = 9; // 2026-12-01 に深淵層も開けた（KataGo を入れたため）
   const dojoLocked = (lv) => DOJO_MAINT && lv > DOJO_OPEN_TO && !isDev() && !/[?&]dojo=test\b/.test(location.search);
   function openDojo() {
     if ($('#dojo-pop').hidden) track('破壊の迷宮を開いた');
@@ -2164,15 +2291,20 @@
     const rule = HOME_SET.rule.now();
     $('#dojo-body').innerHTML = `${myPioneer ? `<p class="dj-head">👑 あなたは<b>${pioneerName(myPioneer)}</b>です</p>` : ''}<p class="dj-head">${dojoCount()} / 9 階 突破${DOJO_TITLES[dojoTitleLv()] ? `　称号：<b>${DOJO_TITLES[dojoTitleLv()]}</b>` : ''}</p>
       <div class="dj-rule"><span>ルール</span>${HOME_SET.rule.list().map(([v, label]) => `<button class="chip rule-chip" data-v="${v}" aria-pressed="${v === rule}">${label}</button>`).join('')}</div>
+      <div class="dj-rule dj-size"><span>碁盤</span>${HOME_SET.size.list().slice().reverse().map(([v, label]) => `<button class="chip rule-chip" data-v="${v}" aria-pressed="${v === SIZE}">${label}</button>`).join('')}<small>（B1F〜B9F）</small></div>
       <div class="dj-floors">${floors}</div>
-      ${dojoLocked(10) ? '<p class="dj-maint">🔧 いまは B1F〜B4F だけ遊べます。B5F から下・深淵層・ノンストップ潜行は、CPU を調整中です（記録はそのまま残ります）</p>' : ''}
-      ${dojoLocked(10) ? '' : abyssOpen() ? `<div class="dj-abyss-head">▼ さらに深く… <b>深淵層</b><small>ルールはデストロイ固定。CPU がハンデ（置き石・HP）をもらって待ち構える</small></div>
+      ${dojoLocked(10) ? (abyssOpen() ? '<div class="dj-abyss-lock">🔧 B9F の先の深淵層は、もっと強い CPU を準備中…（記録はそのまま残ります）</div>' : '<div class="dj-abyss-lock">🔒 B9F の先に、何かがある…</div>') : abyssOpen() ? `<div class="dj-abyss-head">▼ さらに深く… <b>深淵層</b><small>デストロイルール固定。CPU は囲碁 AI「KataGo」で考える</small></div>
+      <div class="dj-rule dj-abyss-size"><span>深淵層の碁盤</span>${[13, 19].map((v) => `<button class="chip rule-chip" data-v="${v}" aria-pressed="${v === abyssSize()}">${v}路${v === 13 ? '<small>おすすめ</small>' : ''}</button>`).join('')}</div>
+      ${abyssSize() === 19 ? '<p class="dj-abyss-note">⏳ 19路は 1 局が長く、CPU が考える時間ものびます（スマホよりパソコンのほうが速く考えます）</p>' : ''}
       <div class="dj-floors abyss">${abyssRows()}</div>` : '<div class="dj-abyss-lock">🔒 B9F の先に、何かがある…</div>'}
       <p class="dj-goal${dojoAll3() ? ' got' : ''}">👑 B1F〜B9F を全部 ★3 で特別な称号：<b>${dojoAll3() ? DOJO_TITLES[10] : '？？？'}</b>（★ ${[1, 2, 3, 4, 5, 6, 7, 8, 9].reduce((t, lv) => t + (dojo.stars[lv] || 0), 0)} / 27）</p>
-      <p class="dj-help">★1 勝つ　★2 待ったなしで勝つ　★3 さらに KO・中押し・10目以上の大差<br>碁盤・持ち時間は「対局の設定」のまま</p>
-      <button id="dj-gauntlet" class="dj-gauntlet"${dojoLocked(10) ? ' hidden' : ''}>🔥 ノンストップ潜行<small>B1F から負けるまで休まず潜る（9路）。自己ベスト：${dojo.best ? `B${dojo.best}F` : 'まだなし'}<br>${nonstopDone() ? `🏅 称号「${NONSTOP_TITLE}」獲得済み` : '🏅 B9F まで勝ち抜くと称号がもらえる'}</small></button>`;
+      <p class="dj-help">★1 勝つ　★2 待ったなしで勝つ　★3 さらに KO・中押し・10目以上の大差<br>持ち時間は「対局の設定」のまま</p>
+      <button id="dj-gauntlet" class="dj-gauntlet"${dojoLocked(9) ? ' hidden' : ''}>🔥 ノンストップ潜行<small>B1F から負けるまで休まず潜る（9路）。自己ベスト：${dojo.best ? `B${dojo.best}F` : 'まだなし'}<br>${nonstopDone() ? `🏅 称号「${NONSTOP_TITLE}」獲得済み` : '🏅 B9F まで勝ち抜くと称号がもらえる'}</small></button>`;
     $('#dojo-body').querySelectorAll('.dj-stage:not(.locked)').forEach((b) => { b.onclick = () => startDojo(+b.dataset.lv); });
-    $('#dojo-body').querySelectorAll('.dj-rule .chip').forEach((b) => { b.onclick = () => { HOME_SET.rule.pick(b.dataset.v); openDojo(); }; });
+    $('#dojo-body').querySelectorAll('.dj-rule:not(.dj-size):not(.dj-abyss-size) .chip').forEach((b) => { b.onclick = () => { HOME_SET.rule.pick(b.dataset.v); openDojo(); }; });
+    // 碁盤（迷宮に潜るときに選ぶ・2026-12 本人）。対局の設定の碁盤と同じものを変える
+    $('#dojo-body').querySelectorAll('.dj-size .chip').forEach((b) => { b.onclick = () => { HOME_SET.size.pick(+b.dataset.v); openDojo(); }; });
+    $('#dojo-body').querySelectorAll('.dj-abyss-size .chip').forEach((b) => { b.onclick = () => { try { localStorage.setItem('destroy-go-abyss-size', b.dataset.v); } catch (e) { /* 無視 */ } openDojo(); }; });
     $('#dj-gauntlet').onclick = () => { $('#size-chips .chip[data-size="9"]').click(); startDojo(1, true); };
     $('#dojo-pop').hidden = false;
     const nx = $('#dojo-body .dj-stage.next'); if (nx) nx.scrollIntoView({ block: 'nearest' });
@@ -2181,14 +2313,18 @@
     const next = ABYSS_FLOORS.find((f) => !dojoCleared(f));
     return ABYSS_FLOORS.map((f, i) => {
       const st = dojo.stars[f] || 0, a = ABYSS[f], gift = ABYSS_GIFTS[f], tl = f === 18 && DOJO_TITLES[18]; // 10 は全階 ★3 の称号なので出さない
-      const hd = [a.hc ? `置き石${a.hc}` : '', a.hp ? `HP+${a.hp * 100}%` : ''].filter(Boolean).join('・');
+      const hd = [`${abyssSize()}路`, f === 18 ? 'KataGo（最強）' : 'KataGo'].join('・');
       return `<button class="dj-stage${st ? ' done' : ''}${f === next ? ' next' : ''}${f === 18 ? ' boss' : ''}" data-lv="${f}" style="--depth:${i + 1}">
-        <span class="dj-lv">B${f}F</span><span class="dj-name">${BOSSES[f]}<small class="dj-hd">Lv${a.lv}・CPU ${hd}</small>${gift ? `<small>🎁 ${gift}</small>` : ''}${tl ? `<small>🏅 ${tl}</small>` : ''}</span>
+        <span class="dj-lv">B${f}F</span><span class="dj-name">${BOSSES[f]}<small class="dj-hd">${hd}</small>${gift ? `<small>🎁 ${gift}</small>` : ''}${tl ? `<small>🏅 ${tl}</small>` : ''}</span>
         <span class="dj-st">${st ? starsText(st) : f === next ? '▼ 次はここ' : '☆☆☆'}</span>${st ? '<i class="dj-stamp">突破</i>' : ''}</button>`;
     }).join('');
   }
   function startDojo(lv, g = false) {
-    if (dojoLocked(lv) || (g && dojoLocked(10))) { toast('🔧 この階は CPU を調整中です'); openDojo(); return; } // 「次の階へ」からも入れない
+    if (dojoLocked(lv) || (g && dojoLocked(9))) { toast('🔧 この階は CPU を調整中です'); openDojo(); return; } // 「次の階へ」からも入れない
+    if (usesKg(lv)) { // B6F から下：強い CPU を読み込んでから始める（動かない端末なら練習）
+      kgPractice = kgFailed.has(kgUrl(lv));
+      if (!kgPractice && !kgReady(lv)) { $('#dojo-pop').hidden = true; kgPrepare(lv, () => startDojo(lv, g)); return; }
+    }
     $('#dojo-pop').hidden = true;
     gauntlet = g ? { lv: 1, next: 0 } : null;
     clearStage(); curFloor = lv;
@@ -2291,7 +2427,7 @@
   $('#btn-again').onclick = () => {
     if (net) { onlineAgain(); return; }
     $('#modal').classList.remove('show');
-    if (dojoNext) { const n = dojoNext; dojoNext = 0; startDojo(n); return; }
+    if (dojoNext) { const n = dojoNext; dojoNext = 0; if (n <= 9) applyNextSize(); startDojo(n); return; }
     if (gauntlet && gauntlet.next) { gauntlet.lv = gauntlet.next; gauntlet.next = 0; $(`#level-chips .chip[data-level="${gauntlet.lv}"]`).click(); newGame(); return; }
     applyNextSize(); newGame();
   };
@@ -2986,12 +3122,12 @@
     $('#tut-ask').hidden = false;
   })();
   // アップデートのお知らせ：前から遊んでいる人に、変わったところを 1 回だけ出す（はじめての人には出さない）
-  const NEWS = { id: '2026-10-27', items: [
-    '<b>ランダムマッチ</b>は<b>ランクマッチ</b>にまとめました。ランクマッチは最初から誰でも遊べます',
-    'デストロイルールは<b>1 つ</b>になりました（前の上級ルール）',
-    '<b>ため撃ちは必殺技</b>に：9路は 1 局 1 回だけ（13路 2 回・19路 3 回）。HP の横の ⚡ が残りの回数。<b>反動はなくなりました</b>',
-    '<b>カウンター</b>はなくなりました',
-    'ホーム画面を新しくしました（下のタブ・この端末で遊ぶ・観戦）',
+  const NEWS = { id: '2026-12-01', items: [
+    '<b>破壊の迷宮</b>のメンテナンスが終わり、<b>B1F〜B9F・ノンストップ潜行・深淵層</b>が全部遊べるようになりました',
+    '<b>B6F から下の CPU は、本物の囲碁 AI「KataGo」</b>が考えます（はじめに約 6MB をダウンロード）。B9F の魔王は本気です',
+    '<b>深淵層</b>は 13路か 19路を選べます。置き石・HP のハンデはなく、深い階ほど KataGo が深く読みます',
+    '迷宮に潜るときに<b>碁盤</b>（9路・13路・19路）を選べるようになりました',
+    'B6F から下を遊んだら、その階の<b>強さのアンケート</b>に答えてもらえるとうれしいです',
   ] };
   (function showNews() {
     const old = lsGet('destroy-go-tut-done') === '1' || +lsGet('destroy-go-played') > 0 || !!lsGet('destroy-go-tut-asked');

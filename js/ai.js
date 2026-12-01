@@ -227,6 +227,59 @@
 
     function stoneCount(bd) { let k = 0; for (const v of bd.b) if (v) k++; return k; }
 
+    // 空点のかたまりごとに、まわりの石の色を調べる。戻り値[p]：1＝黒だけに囲まれた空点、2＝白だけ、0＝両方・石
+    function regionOwners(bd) {
+      const b = bd.b, out = new Int8Array(b.length), seen = new Uint8Array(b.length), st = [], pts = [];
+      for (let p = 0; p < b.length; p++) {
+        if (b[p] !== EMPTY || seen[p]) continue;
+        st.length = 0; pts.length = 0; st.push(p); seen[p] = 1;
+        let bl = false, wh = false;
+        while (st.length) {
+          const q = st.pop(); pts.push(q);
+          for (const r of bd.nb[q]) {
+            if (b[r] === BLACK) bl = true; else if (b[r] === WHITE) wh = true;
+            else if (!seen[r]) { seen[r] = 1; st.push(r); }
+          }
+        }
+        const v = bl && !wh ? BLACK : wh && !bl ? WHITE : 0;
+        if (v) for (const q of pts) out[q] = v;
+      }
+      return out;
+    }
+
+    // 打っても得にならない手か（終盤に自分の地を埋める・取られるだけの手を候補から外すため）。
+    // 試し打ちは「打った石＋囲った空点」で数えるので、自分の地を埋めても損に見えない。
+    // でも日本ルールでは 1 目損、デストロイルールでは地の総攻撃のダメージが減り、2 目の眼を埋めると石が死ぬこともある
+    //  ・自分の石だけに囲まれた空点（自分の地）
+    //  ・own（試し打ちでの持ち主の割合。黒 +1〜白 −1）があれば：ほぼ自分のものになる点で、相手の石に接していない点／
+    //    ほぼ相手のものになる点（入っても取られるだけ）
+    //  ただし石を取る手・アタリの自分の石を助ける手は外さない
+    function wasteful(bd, p, c, owners, own) {
+      const sign = c === BLACK ? 1 : -1;
+      let mine = owners[p] === c;
+      let theirs = false;
+      if (!mine && own) {
+        const v = own[p] * sign;
+        if (v >= 0.9) { mine = true; for (const r of bd.nb[p]) if (bd.b[r] === other(c)) { mine = false; break; } }
+        else if (v <= -0.9) theirs = true;
+      }
+      if (!mine && !theirs) return false;
+      const grp = [];
+      for (const r of bd.nb[p]) {
+        const v = bd.b[r];
+        if (v !== EMPTY && bd.libs(r, grp, 2) === 1) return false; // 取る手・助ける手
+      }
+      return true;
+    }
+
+    // 試し打ちで、各点が最後にどちらのものになるかの割合（黒 +1〜白 −1）
+    function ownership(bd, komi, times) {
+      const own = new Float32Array(bd.b.length);
+      for (let i = 0; i < times; i++) playout(bd.clone(), i % 2 ? BLACK : WHITE, komi, own);
+      for (let p = 0; p < own.length; p++) own[p] /= times;
+      return own;
+    }
+
     // 石の近く（2 路以内）に絞る。序盤で石が少ないときは星の周りも候補に入れる
     function nearStones(bd, moves) {
       const n = bd.n, b = bd.b;
@@ -283,7 +336,9 @@
       if (level <= 4) {
         const noise = [0, 0, 40, 16, 6][level];
         let best = -1, bestS = -Infinity;
+        const owners = level >= 3 ? regionOwners(bd) : null;
         for (const p of nearStones(bd, moves).concat(moves.length < 12 ? moves : [])) {
+          if (owners && wasteful(bd, p, c, owners, null)) continue;
           const s = evaluate(bd, p, c, count);
           if (s === null) continue;
           const v = s + Math.random() * noise;
@@ -329,11 +384,16 @@
       const sizeK = n >= 19 ? 1.6 : n >= 13 ? 1.3 : 1;
       const budget = [0, 0, 0, 0, 0, 300, 700, 1300, 2300, 3600][level] * sizeK;
       const K = n >= 13 ? 36 : 28;
+      // 打っても得にならない手（自分の地を埋める手など）は外す。終盤は試し打ちで持ち主も見積もって外す
+      const owners = regionOwners(bd);
+      const late = count > n * n * 0.4;
+      const ownEst = late ? ownership(bd, komi, n >= 19 ? 120 : n >= 13 ? 200 : 300) : null;
+      const useful = moves.filter((p) => !wasteful(bd, p, c, owners, ownEst));
       // 決まりごとの点数で候補を絞る
       const scored = [];
-      for (const p of nearStones(bd, moves)) { const s = evaluate(bd, p, c, count); if (s !== null) scored.push([p, s]); }
-      if (!scored.length) for (const p of moves) { const s = evaluate(bd, p, c, count); if (s !== null) scored.push([p, s]); }
-      if (!scored.length) return { move: -1 };
+      for (const p of nearStones(bd, useful)) { const s = evaluate(bd, p, c, count); if (s !== null) scored.push([p, s]); }
+      if (!scored.length) for (const p of useful) { const s = evaluate(bd, p, c, count); if (s !== null) scored.push([p, s]); }
+      if (!scored.length) return { move: -1 }; // 打つ価値のある手が残っていなければパス
       scored.sort((a, b) => b[1] - a[1]);
       const cands = scored.slice(0, K).map(([p, s]) => ({ p, s, n: 0, w: 0 }));
       const own = new Float32Array(n * n);
