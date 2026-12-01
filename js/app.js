@@ -1576,6 +1576,12 @@
     for (const c of [BLACK, WHITE]) {
       const who = watching ? (watching.names[c] ? `（${watching.names[c]}）` : '') : net ? (c === net.color ? '（あなた）' : '（相手）') : !cpuSide ? '' : c === cpuSide ? (curFloor > 9 ? `（B${curFloor}F ${BOSSES[curFloor]}）` : `（Lv${cpuLevelInGame} ${BOSSES[cpuLevelInGame]}）`) : '（あなた）';
       $('#p' + c + ' .p-name').firstChild.nodeValue = NAMES[c] + who + ' ';
+      // CPU のボスのドット絵（迷宮の階、または CPU のレベル Lv1〜9 のボス）
+      let img = $('#p' + c + ' .p-boss');
+      if (!img) { img = document.createElement('img'); img.className = 'p-boss'; img.alt = ''; $('#p' + c + ' .p-stone').after(img); }
+      const blv = !watching && !net && cpuSide === c ? (curFloor || cpuLevelInGame) : 0;
+      img.hidden = !(blv >= 1 && blv <= 18);
+      if (!img.hidden) img.src = `assets/bosses/b${blv}.png`;
     }
   }
   // コンピューターの手番なら考えて打つ。演出が終わるまで待ち、最低 0.6 秒は考えているように見せる
@@ -2240,7 +2246,15 @@
       x.drawImage(endShot, bx, by, S, S);
       x.fillStyle = 'rgba(0,0,0,0.18)'; x.fillRect(bx, by, S, S);
     }
-    x.save(); x.translate(W / 2 + 130, by + S - 130); x.rotate(-0.14);
+    // 倒したボス（ドット絵を大きく・くっきり）。盤の左下に、ひびの入ったような暗い影と一緒に
+    try {
+      const bi = new Image(); bi.src = `assets/bosses/b${lv}.png`; await bi.decode();
+      const BS = 320, bxx = bx - 24, byy = by + S - BS + 8;
+      x.save(); x.imageSmoothingEnabled = false;
+      x.shadowColor = lv > 9 ? 'rgba(190,80,255,.9)' : 'rgba(255,90,30,.85)'; x.shadowBlur = 30;
+      x.drawImage(bi, bxx, byy, BS, BS); x.restore();
+    } catch (e) { /* 絵が読めなくてもカードは作る */ }
+    x.save(); x.translate(W / 2 + 165, by + S - 130); x.rotate(-0.14);
     x.shadowColor = '#ff3b2f'; x.shadowBlur = 40; ink("190px 'Dela Gothic One', sans-serif", '撃破！', 0, 0, fire(-95, 95), 22, 820); x.restore(); x.shadowBlur = 0;
     // 下：星・勝ち方・相手
     const kind = /K\.O/.test(title) ? 'K.O.勝ち' : /中押し/.test(title) ? '中押し勝ち' : ((title.match(/[\d.]+\s*目/) || [])[0] ? `${title.match(/[\d.]+\s*目/)[0].replace(/\s/g, '')}勝ち` : '勝利');
@@ -2301,9 +2315,9 @@
     const next = [1, 2, 3, 4, 5, 6, 7, 8, 9].find((lv) => !dojoCleared(lv));
     const floors = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((lv) => {
       const st = dojo.stars[lv] || 0, tl = DOJO_TITLES[lv];
-      if (dojoLocked(lv)) return `<button class="dj-stage locked${lv === 9 ? ' boss' : ''}" data-lv="${lv}" style="--depth:${lv}" disabled><span class="dj-lv">B${lv}F</span><span class="dj-name">${BOSSES[lv]}</span><span class="dj-st">🔧 調整中</span></button>`;
+      if (dojoLocked(lv)) return `<button class="dj-stage locked${lv === 9 ? ' boss' : ''}" data-lv="${lv}" style="--depth:${lv}" disabled><img class="dj-boss" src="assets/bosses/b${lv}.png" alt="" loading="lazy"><span class="dj-lv">B${lv}F</span><span class="dj-name">${BOSSES[lv]}</span><span class="dj-st">🔧 調整中</span></button>`;
       return `<button class="dj-stage${st ? ' done' : ''}${lv === next ? ' next' : ''}${lv === 9 ? ' boss' : ''}" data-lv="${lv}" style="--depth:${lv}">
-        <span class="dj-lv">B${lv}F</span><span class="dj-name">${BOSSES[lv]}${tl ? `<small>🏅 ${tl}</small>` : ''}</span>
+        <img class="dj-boss" src="assets/bosses/b${lv}.png" alt="" loading="lazy"><span class="dj-lv">B${lv}F</span><span class="dj-name">${BOSSES[lv]}${tl ? `<small>🏅 ${tl}</small>` : ''}</span>
         <span class="dj-st">${st ? starsText(st) : lv === next ? '▼ 次はここ' : '☆☆☆'}</span>${st ? '<i class="dj-stamp">突破</i>' : ''}</button>`;
     }).join('');
     const rule = HOME_SET.rule.now();
@@ -2333,7 +2347,7 @@
       const st = dojo.stars[f] || 0, a = ABYSS[f], gift = ABYSS_GIFTS[f], tl = f === 18 && DOJO_TITLES[18]; // 10 は全階 ★3 の称号なので出さない
       const hd = [`${abyssSize()}路`, f === 18 ? 'KataGo（最強）' : 'KataGo'].join('・');
       return `<button class="dj-stage${st ? ' done' : ''}${f === next ? ' next' : ''}${f === 18 ? ' boss' : ''}" data-lv="${f}" style="--depth:${i + 1}">
-        <span class="dj-lv">B${f}F</span><span class="dj-name">${BOSSES[f]}<small class="dj-hd">${hd}</small>${gift ? `<small>🎁 ${gift}</small>` : ''}${tl ? `<small>🏅 ${tl}</small>` : ''}</span>
+        <img class="dj-boss" src="assets/bosses/b${f}.png" alt="" loading="lazy"><span class="dj-lv">B${f}F</span><span class="dj-name">${BOSSES[f]}<small class="dj-hd">${hd}</small>${gift ? `<small>🎁 ${gift}</small>` : ''}${tl ? `<small>🏅 ${tl}</small>` : ''}</span>
         <span class="dj-st">${st ? starsText(st) : f === next ? '▼ 次はここ' : '☆☆☆'}</span>${st ? '<i class="dj-stamp">突破</i>' : ''}</button>`;
     }).join('');
   }

@@ -1366,3 +1366,9 @@ body, button, input, select, textarea { font-family: var(--px-font); }
   color: #fff; background: #000; cursor: pointer; box-shadow: 0 0 16px rgba(255, 210, 63, 0.7); animation: dj-share-glow 1.6s ease-in-out infinite; }
 @keyframes dj-share-glow { 50% { box-shadow: 0 0 26px rgba(255, 210, 63, 1); } }
 @media (prefers-reduced-motion: reduce) { .dj-share-hot { animation: none; } }
+/* 迷宮のボスのドット絵（assets/bosses/b1〜b18.png・48×48） */
+.dj-boss { width: 40px; height: 40px; flex: none; margin: -4px -2px -4px -6px; image-rendering: pixelated; filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.6)); }
+.dj-stage.locked .dj-boss { filter: brightness(0.25) saturate(0); }
+.p-boss { width: 40px; height: 40px; flex: none; margin: -6px -6px -6px -8px; image-rendering: pixelated; filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.6)); }
+/* 「突破」のはんこは、ボスの絵の上に押す（名前に重ならないように） */
+.dj-stage .dj-stamp { right: auto; left: 4px; top: 58%; font-size: 10px; padding: 0 3px; }
