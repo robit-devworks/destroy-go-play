@@ -2167,7 +2167,9 @@
           : `<p class="dj-title">🏅 称号「${newTitle}」を手に入れた！<small>ランキングで名前の横に出ます</small></p>`;
         if (myRating) saveRating();
       }
-      html += `<button id="dj-card" class="dj-card">📷 撃破カードをシェア</button>`;
+      // シェアしたくなるように：ひとことを出して、𝕏 のボタンを大きく（オイコシタイを参考に・2026-12 本人）
+      const call = usesKg(lv) ? `囲碁AI「KataGo」に勝った！ 自慢しよう` : first ? `B${lv}F 初撃破！ 自慢しよう` : 'この撃破、自慢しよう！';
+      html += `<p class="dj-sharecall">${call}</p><button id="dj-card" class="dj-share-hot">𝕏 撃破を自慢する</button>`;
       // 迷宮から挑んだときは、そのまま次の階へ進める（ノンストップ潜行は下で別に扱う）
       const nx = lv < 9 ? lv + 1 : lv === 9 ? (dojoLocked(10) ? 0 : 10) : lv < 18 ? lv + 1 : 0; // 深淵層が準備中なら B9F で止める
       if (curFloor && !gauntlet && nx) { dojoNext = nx; $('#btn-again').textContent = `▼ B${nx}F へ進む`; html += `<button id="dj-retry" class="dj-card">↻ この階にもう一度</button>`; }
@@ -2195,7 +2197,7 @@
     if (usesKg(curFloor) && !voted[lv]) html += `<div class="dj-vote"><p>B${lv}F の CPU の強さは？</p><div>${ABYSS_VOTE.map(([v, label]) => `<button class="chip" data-v="${v}">${label}</button>`).join('')}</div></div>`;
     box.innerHTML = html; box.hidden = false;
     box.querySelectorAll('.dj-vote .chip').forEach((b) => { b.onclick = () => abyssVote(lv, b.dataset.v, win, b.closest('.dj-vote')); });
-    if (win) $('#dj-card').onclick = () => dojoCard(lv, shown);
+    if (win) $('#dj-card').onclick = () => dojoCard(lv, shown, title);
     if ($('#dj-ns-card')) $('#dj-ns-card').onclick = () => nonstopCard();
     if ($('#dj-retry')) $('#dj-retry').onclick = () => { $('#modal').classList.remove('show'); dojoNext = 0; if (lv <= 9) applyNextSize(); startDojo(lv); };
     box.querySelectorAll('.dj-next-rule:not(.dj-next-size) .chip').forEach((b) => { b.onclick = () => { HOME_SET.rule.pick(b.dataset.v); box.querySelectorAll('.dj-next-rule:not(.dj-next-size) .chip').forEach((c) => c.setAttribute('aria-pressed', c.dataset.v === HOME_SET.rule.now())); }; });
@@ -2214,34 +2216,50 @@
     if (el) el.innerHTML = '<p>ありがとう！ 強さの調整に使います</p>';
   }
   // 撃破カード：倒したボス・星・称号を 1 枚の画像にして共有する
-  async function dojoCard(lv, stars) {
+  // 撃破カード：終わった瞬間の盤を大きく見せ、上に階とボス、真ん中に「撃破！」、下に星・勝ち方・相手（2026-12・本人：オイコシタイを参考に）
+  async function dojoCard(lv, stars, title = '') {
     track('撃破カードを作った');
     try { await document.fonts.load("80px 'Dela Gothic One'"); } catch (e) { /* 無視 */ }
     const W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H;
-    const x = c.getContext('2d');
-    const bg = x.createRadialGradient(W / 2, H * 0.42, 50, W / 2, H * 0.42, H * 0.8);
-    bg.addColorStop(0, lv > 9 ? '#2a0a4a' : lv === 9 ? '#4a0a2a' : '#3a0d16'); bg.addColorStop(0.6, '#0b0710'); bg.addColorStop(1, '#1a0830');
+    const x = c.getContext('2d'), kg = usesKg(lv);
+    const bg = x.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, lv > 9 ? '#2a0a4a' : kg ? '#4a0a1e' : '#3a1a0d'); bg.addColorStop(0.55, '#0b0710'); bg.addColorStop(1, lv > 9 ? '#1a0830' : '#1a0808');
     x.fillStyle = bg; x.fillRect(0, 0, W, H);
     x.textAlign = 'center'; x.textBaseline = 'middle';
     const fire = (y0, y1) => { const g = x.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, '#fff6c8'); g.addColorStop(0.4, '#ffcc33'); g.addColorStop(0.7, '#ff5a1f'); g.addColorStop(1, '#b3001b'); return g; };
-    x.font = "80px 'Dela Gothic One', sans-serif"; x.fillStyle = fire(60, 140); x.shadowColor = '#ff3b2f'; x.shadowBlur = 24; x.fillText('デストロイ碁', W / 2, 110); x.shadowBlur = 0;
-    x.font = "bold 44px sans-serif"; x.fillStyle = '#ffd23f'; x.fillText(lv > 9 ? '破壊の迷宮・深淵層' : '破壊の迷宮', W / 2, 250);
-    x.font = "140px 'Dela Gothic One', sans-serif"; x.fillStyle = '#fff'; x.fillText(`B${lv}F`, W / 2, 420);
-    fitFont(x, BOSSES[lv], 96, "'Dela Gothic One', sans-serif", W - 120); x.fillStyle = '#fff'; x.fillText(BOSSES[lv], W / 2, 580);
-    x.save(); x.translate(W / 2, 780); x.rotate(-0.08);
-    x.font = "190px 'Dela Gothic One', sans-serif"; x.lineWidth = 18; x.strokeStyle = '#1a0005'; x.strokeText('撃破！', 0, 0);
-    x.fillStyle = fire(-90, 90); x.shadowColor = '#ff3b2f'; x.shadowBlur = 40; x.fillText('撃破！', 0, 0); x.restore(); x.shadowBlur = 0;
-    x.font = "110px sans-serif"; x.fillStyle = '#ffd23f'; x.fillText(starsText(stars), W / 2, 990);
+    const ink = (font, text, cx, y, fill, lw = 10, maxW = W - 80) => { x.font = font; x.lineJoin = 'round'; x.lineWidth = lw; x.strokeStyle = '#140006'; x.strokeText(text, cx, y, maxW); x.fillStyle = fill; x.fillText(text, cx, y, maxW); };
+    // 上：ゲーム名と、階・ボス
+    x.shadowColor = '#ff3b2f'; x.shadowBlur = 20; ink("54px 'Dela Gothic One', sans-serif", 'デストロイ碁', W / 2, 58, fire(30, 90), 8); x.shadowBlur = 0;
+    ink("bold 34px sans-serif", lv > 9 ? '破壊の迷宮・深淵層' : '破壊の迷宮', W / 2, 118, '#ffd23f', 6);
+    ink("72px 'Dela Gothic One', sans-serif", `B${lv}F「${BOSSES[lv]}」`, W / 2, 186, '#fff', 12);
+    // 真ん中：終わった瞬間の盤（なければ、ボスの名前を大きく）
+    const S = 790, bx = (W - S) / 2, by = 236;
+    if (endShot) {
+      x.save(); x.shadowColor = lv > 9 ? 'rgba(170,90,255,.9)' : 'rgba(255,80,30,.9)'; x.shadowBlur = 40;
+      x.fillStyle = '#000'; x.fillRect(bx - 6, by - 6, S + 12, S + 12); x.restore();
+      x.drawImage(endShot, bx, by, S, S);
+      x.fillStyle = 'rgba(0,0,0,0.18)'; x.fillRect(bx, by, S, S);
+    }
+    x.save(); x.translate(W / 2 + 130, by + S - 130); x.rotate(-0.14);
+    x.shadowColor = '#ff3b2f'; x.shadowBlur = 40; ink("190px 'Dela Gothic One', sans-serif", '撃破！', 0, 0, fire(-95, 95), 22, 820); x.restore(); x.shadowBlur = 0;
+    // 下：星・勝ち方・相手
+    const kind = /K\.O/.test(title) ? 'K.O.勝ち' : /中押し/.test(title) ? '中押し勝ち' : ((title.match(/[\d.]+\s*目/) || [])[0] ? `${title.match(/[\d.]+\s*目/)[0].replace(/\s/g, '')}勝ち` : '勝利');
+    ink("84px sans-serif", starsText(stars), W / 2, by + S + 66, '#ffd23f', 8);
+    ink("bold 42px sans-serif", `${kind}・${SIZE}路${kg ? '・VS 囲碁AI「KataGo」' : ''}`, W / 2, by + S + 140, '#fff', 8);
     const t = DOJO_TITLES[dojoTitleLv()];
-    x.font = "bold 40px sans-serif"; x.fillStyle = '#e8dcf0';
-    x.fillText(lv > 9 ? `深淵層 ${abyssCount()} / 9 階 突破${t ? `　称号「${t}」` : ''}` : `${dojoCount()} / 9 階 突破${t ? `　称号「${t}」` : ''}`, W / 2, 1110);
-    x.font = "bold 34px sans-serif"; x.fillStyle = '#ffd23f'; x.fillText(PLAY_URL, W / 2, H - 70);
-    x.font = "26px sans-serif"; x.fillStyle = 'rgba(255,255,255,0.6)'; x.fillText('#デストロイ碁 #囲碁　© ROBIT', W / 2, H - 28);
+    x.font = "bold 30px sans-serif"; x.fillStyle = '#e8dcf0';
+    x.fillText(lv > 9 ? `深淵層 ${abyssCount()} / 9 階 突破${t ? `　称号「${t}」` : ''}` : `${dojoCount()} / 9 階 突破${t ? `　称号「${t}」` : ''}`, W / 2, by + S + 196);
+    x.font = "bold 32px sans-serif"; x.fillStyle = '#ffd23f'; x.fillText(`▶ ${PLAY_URL}`, W / 2, H - 40);
     const blob = await toPng(c);
     shareVideoDmg = null; shareImgs = null;
-    openShare(blob, `destroy-go-lv${lv}.png`, true, `デストロイ碁の破壊の迷宮で「B${lv}F ${BOSSES[lv]}」を撃破！${starsText(stars)} https://${PLAY_URL}/?ref=share #デストロイ碁 #囲碁`);
+    const text = `【デストロイ碁】破壊の迷宮 B${lv}F「${BOSSES[lv]}」撃破！${starsText(stars)}\n`
+      + `${kind}・${SIZE}路${kg ? '・相手は囲碁AI「KataGo」' : ''}\n\n`
+      + `▶ ブラウザですぐ遊べます（無料）\nhttps://${PLAY_URL}/?ref=share\n\n#デストロイ碁 #囲碁 #インディーゲーム #個人開発`;
+    openShare(blob, `destroy-go-b${lv}f.png`, true, text);
     $('#share-dmg-row').hidden = true;
   }
+  // 開発者の確かめ用（?dojo=test のときだけ）：対局をその場で勝ちにして、結果の画面と撃破カードを見る
+  if (/[?&]dojo=test\b/.test(location.search)) window.__dojoWin = (title = 'K.O.!! 黒の勝ち') => endGame(title, '確かめ用', BLACK);
   // ノンストップ潜行の制覇カード：金色の背景に「ノンストップ制覇」。B1F〜B9F のボスを並べる
   async function nonstopCard() {
     track('制覇カードを作った');
@@ -2333,8 +2351,19 @@
     if (lv > 9) setAbyss(lv); else $('#hc-chips .chip[data-hc="0"]').click();
     warmupCpu = false; FX.unlock(); newGame();
   }
+  // 終わった瞬間の盤（迷宮の撃破カードに使う。勝ったときの演出で相手の石が消える前に撮る）
+  let endShot = null;
+  function snapBoard() {
+    try {
+      const b = $('#board'), c = document.createElement('canvas'); c.width = b.width; c.height = b.height;
+      const x = c.getContext('2d'); x.drawImage(b, 0, 0);
+      for (const id of ['#own-1', '#own-2', '#board-fx']) { const e = $(id); if (e && e.width) x.drawImage(e, 0, 0, c.width, c.height); }
+      return c;
+    } catch (e) { return null; }
+  }
   function endGame(title, body, winner = 0) {
     if (phase === 'replay') return;
+    endShot = curFloor ? snapBoard() : null;
     phase = 'over'; clock.stop(); cancelCharge();
     saveKifu(title, body, winner);
     $('#m-rate').textContent = '';

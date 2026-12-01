@@ -1360,3 +1360,9 @@ body, button, input, select, textarea { font-family: var(--px-font); }
 .dj-abyss-size .chip small { margin-left: 4px; font-size: 10px; color: var(--accent2); }
 .dj-abyss-note { margin: -2px 0 8px; padding: 6px 10px; border-radius: 8px; font-size: 12px; line-height: 1.6; color: #e0d0f0; background: rgba(60, 20, 90, 0.45); border: 1px solid rgba(170, 110, 255, 0.35); }
 .kg-box a { color: var(--accent2); }
+/* 迷宮を撃破したときのシェア（オイコシタイを参考に、ひとことと大きな 𝕏 のボタン） */
+.dj-sharecall { margin: 10px 0 4px !important; font-size: 14px; font-weight: 800; color: var(--accent2); }
+.dj-share-hot { display: block; width: 100%; margin: 4px 0 6px; padding: 12px; border: 2px solid #fff; border-radius: 12px; font: inherit; font-size: 17px; font-weight: 900;
+  color: #fff; background: #000; cursor: pointer; box-shadow: 0 0 16px rgba(255, 210, 63, 0.7); animation: dj-share-glow 1.6s ease-in-out infinite; }
+@keyframes dj-share-glow { 50% { box-shadow: 0 0 26px rgba(255, 210, 63, 1); } }
+@media (prefers-reduced-motion: reduce) { .dj-share-hot { animation: none; } }
