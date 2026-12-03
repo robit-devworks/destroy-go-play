@@ -2144,7 +2144,7 @@
     const box = $('#m-dojo');
     box.hidden = true; box.innerHTML = ''; dojoNext = 0;
     if (!cpuSide || net) return;
-    $('#btn-again').textContent = 'もう一局';
+    $('#btn-again').textContent = rankCpu ? `CPU とランク戦（Lv${rankCpuLv()}）` : 'もう一局';
     const lv = curFloor > 9 ? curFloor : cpuLevelInGame, boss = BOSSES[lv], win = winner && isMine(winner);
     if (usesKg(curFloor) && kgPractice) { // 強い CPU が動かない端末での練習：記録・称号はなし
       box.innerHTML = `<p class="dj-lose">${win ? '練習で勝った！' : '練習で負けた…'}</p><p class="dj-tip">この端末では強い CPU が動かないため、記録は残りません。パソコンなら本番に挑戦できます</p>`;
@@ -2381,7 +2381,8 @@
     phase = 'over'; clock.stop(); cancelCharge();
     saveKifu(title, body, winner);
     $('#m-rate').textContent = '';
-    if (net) { onlineIdle(); onlineGameEnd(winner); } // 結果の画面のまま放置されたら、接続を切る
+    if (net) { onlineIdle(); onlineGameEnd(winner); }
+    if (rankCpu) rankCpuEnd(winner); // 結果の画面のまま放置されたら、接続を切る
     if (net && net.host) Online.liveEnd({ title, w: winner }); // 観戦している人に結果を知らせる
     const show = () => {
       $('.m-title').textContent = title;
@@ -2451,7 +2452,7 @@
     $('#m-onfx').hidden = !rank; document.querySelector('.m-themes').hidden = rank;
     if (rank) renderFxPick();
     const box = $('#m-next');
-    box.hidden = !!net || warmupCpu || !!gauntlet || !!dojoNext || curFloor > 9 || phase === 'replay'; // 迷宮で次の階へ進むときは、迷宮の結果のほうでルールを選ぶ // オンライン対戦・ランクマッチまでの CPU 戦・ノンストップ潜行では選べない
+    box.hidden = !!net || warmupCpu || !!rankCpu || !!gauntlet || !!dojoNext || curFloor > 9 || phase === 'replay'; // 迷宮で次の階へ進むときは、迷宮の結果のほうでルールを選ぶ // オンライン対戦・ランクマッチまでの CPU 戦・ノンストップ潜行では選べない
     if (box.hidden) return;
     box.querySelectorAll('.chips').forEach((row) => {
       const k = row.dataset.k;
@@ -2470,11 +2471,12 @@
   $('#btn-again').onclick = () => {
     if (net) { onlineAgain(); return; }
     $('#modal').classList.remove('show');
+    if (rankCpu) { startRankCpu(); return; }
     if (dojoNext) { const n = dojoNext; dojoNext = 0; if (n <= 9) applyNextSize(); startDojo(n); return; }
     if (gauntlet && gauntlet.next) { gauntlet.lv = gauntlet.next; gauntlet.next = 0; $(`#level-chips .chip[data-level="${gauntlet.lv}"]`).click(); newGame(); return; }
     applyNextSize(); newGame();
   };
-  $('#btn-home').onclick = () => { applyNextSize(); warmupCpu = false; gauntlet = null; clearStage(); leaveOnline(); renderBeginner(); renderRankTop(); $('#modal').classList.remove('show'); endReplay(); showScreen('title'); phase = 'title'; stopBgm(); };
+  $('#btn-home').onclick = () => { applyNextSize(); warmupCpu = false; rankCpu = null; $('#btn-again').textContent = 'もう一局'; gauntlet = null; clearStage(); leaveOnline(); renderBeginner(); renderRankTop(); $('#modal').classList.remove('show'); endReplay(); showScreen('title'); phase = 'title'; stopBgm(); };
 
   // ---------- 時計・パネル ----------
   function fmt(ms) {
@@ -2569,9 +2571,9 @@
   function newGame() {
     bgmPick = null; playBgm(); // ランダムなら対局ごとに選び直す
     game = new GoGame(SIZE, rules);
-    clock = new GoClock({ base: (net ? net.min : minutes()) * 60 * 1000, unlimited: !net && timeOff() });
+    clock = new GoClock({ base: (net ? net.min : rankCpu ? rankCpu.min : minutes()) * 60 * 1000, unlimited: !net && !rankCpu && timeOff() });
     $('#btn-result').hidden = true; $('#btn-again').hidden = false; $('#btn-again').disabled = false;
-    $('#btn-undo').hidden = $('#btn-pause').hidden = !!net; // オンライン対戦では待った・一時停止はなし
+    $('#btn-undo').hidden = $('#btn-pause').hidden = !!net || !!rankCpu; // オンライン対戦では待った・一時停止はなし
     if (net) Object.assign(net, { zeroAt: 0, again: {}, out: null, deadIn: null, deadWait: null, peerLeft: false, gone: false, nextOnly: false });
     dead = new Set(); wiped = new Set(); terrGlow = null; pending = -1; hover = -1; lockUntil = 0;
     BoardFX.clear();
@@ -2828,7 +2830,7 @@
     $('#btn-title').classList.remove('accent');
   }
   function goTitle() {
-    warmupCpu = false; gauntlet = null; clearStage(); leaveOnline(); renderBeginner(); renderRankTop();
+    warmupCpu = false; rankCpu = null; $('#btn-again').textContent = 'もう一局'; gauntlet = null; clearStage(); leaveOnline(); renderBeginner(); renderRankTop();
     endReplay(); endTutorial();
     disarmTitle(); disarmResign(); cancelCharge();
     cpuToken++; setThinking(false); gameSerial++;
@@ -3165,12 +3167,11 @@
     $('#tut-ask').hidden = false;
   })();
   // アップデートのお知らせ：前から遊んでいる人に、変わったところを 1 回だけ出す（はじめての人には出さない）
-  const NEWS = { id: '2026-12-01', items: [
+  const NEWS = { id: '2026-12-03', items: [
+    '<b>ランクマッチの碁盤が曜日で変わる</b>ようになりました：<b>月〜木は 9路・金曜 18 時〜土曜は 13路・日曜は 19路</b>（持ち時間は 3・5・7 分）。レートの動きは <b>13路で 1.5 倍・19路で 2 倍</b>',
+    'ランクマッチで相手が見つからないときは、<b>CPU とランク戦</b>ができます（Lv1 から、勝つと次の Lv へ。レートの動きは対人の半分）',
     '<b>破壊の迷宮</b>のメンテナンスが終わり、<b>B1F〜B9F・ノンストップ潜行・深淵層</b>が全部遊べるようになりました',
     '<b>B6F から下の CPU は、本物の囲碁 AI「KataGo」</b>が考えます（はじめに約 6MB をダウンロード）。B9F の魔王は本気です',
-    '<b>深淵層</b>は 13路か 19路を選べます。置き石・HP のハンデはなく、深い階ほど KataGo が深く読みます',
-    '迷宮に潜るときに<b>碁盤</b>（9路・13路・19路）を選べるようになりました',
-    'B6F から下を遊んだら、その階の<b>強さのアンケート</b>に答えてもらえるとうれしいです',
   ] };
   (function showNews() {
     const old = lsGet('destroy-go-tut-done') === '1' || +lsGet('destroy-go-played') > 0 || !!lsGet('destroy-go-tut-asked');
@@ -3442,7 +3443,17 @@
   const isBattleTime = () => { const h = new Date(Date.now() + 9 * 3600000).getUTCHours(); return h >= BATTLE_FROM && h < BATTLE_TO; };
   const isWeekend = () => [0, 6].includes(new Date(Date.now() + 9 * 3600000).getUTCDay());
   const randomRule = () => (isWeekend() ? { size: 13, mode: 'destroy', adv: false, rules: 'japanese', min: 5 } : { size: 9, mode: 'destroy', adv: false, rules: 'japanese', min: 3 });
-  const RANK_RULE = { size: 9, mode: 'destroy', adv: true, rules: 'japanese', min: 3 };
+  // ランクマッチの碁盤は曜日で変わる（日本時間）：月〜木は 9路、金曜 18 時〜土曜は 13路、日曜は 19路。持ち時間は碁盤のおすすめ
+  const rankSize = () => { const d = new Date(Date.now() + 9 * 3600000), w = d.getUTCDay(); return w === 0 ? 19 : w === 6 || (w === 5 && d.getUTCHours() >= 18) ? 13 : 9; };
+  const rankRule = () => { const size = rankSize(); return { size, mode: 'destroy', adv: true, rules: 'japanese', min: AUTO_MINUTES[size] }; };
+  const RANK_DAYS = '月〜木は 9路・金曜 18 時〜土曜は 13路・日曜は 19路';
+  const RANK_K = { 9: 1, 13: 1.5, 19: 2 }; // レートの動く大きさ（広い碁盤ほど 1 局が長く、実力が出やすいので大きく）
+  const kText = (size) => (RANK_K[size] > 1 ? `変動 ${RANK_K[size]} 倍` : '');
+  // ランクマッチの CPU 戦（相手が見つからないとき）：Lv1 から始め、勝つと次の Lv。レートは対人の半分だけ動く
+  const RANK_CPU_RATE = [0, 900, 1000, 1100, 1200, 1300, 1400, 1500, 1600, 1700];
+  const RANK_CPU_K = 0.5;
+  const rankCpuLv = () => Math.min(9, Math.max(1, +lsGet('destroy-go-rank-cpu-lv') || 1));
+  let rankCpu = null; // { lv, before: 始める前のレート, mult, min, ended }
   // デストロイルールの版（ため撃ちに回数・カウンターなしにしたので 2）。古い画面のままの相手とは HP の計算がずれるので見分ける
   const RULE_VER = 2;
   // ランクマッチの開放：ランダムマッチ（待ち時間の CPU 戦の勝ちも含む）を 3 局でボタンが押せるようになり、
@@ -3523,9 +3534,10 @@
     Online.setRating({ r, n, name, ...(sid ? { sid, sn } : {}), ...(cl ? { cl } : {}), ...(ns ? { ns } : {}) }).catch(() => {});
   }
   // イロレーティング。最初の 10 局は大きく動かす
-  function eloNext(me, opp, win) {
-    const k = me.n < 10 ? 40 : 32, e = 1 / (1 + Math.pow(10, (opp.r - me.r) / 400));
-    return Math.max(100, Math.round(me.r + k * ((win ? 1 : 0) - e)));
+  // win：勝ち true・負け false・引き分け 0.5。mult：碁盤の大きさ・CPU 戦で動く大きさを変える
+  function eloNext(me, opp, win, mult = 1) {
+    const k = (me.n < 10 ? 40 : 32) * mult, e = 1 / (1 + Math.pow(10, (opp.r - me.r) / 400));
+    return Math.max(100, Math.round(me.r + k * ((win === true ? 1 : win === false ? 0 : win) - e)));
   }
   const RANDOM_CPU_AFTER = 30000; // これだけ待っても相手が来なければ、CPU と対戦するボタンを出す
   let seekStop = null;
@@ -3570,7 +3582,7 @@
     $('#bg-found-go').onclick = () => {
       close();
       // CPU 戦はここでやめる（オンライン対戦が始まると盤は新しくなる）
-      warmupCpu = false; cpuToken++; setThinking(false); cancelCharge(); if (clock) clock.stop(); lockUntil = Infinity;
+      warmupCpu = false; dropRankCpu(); cpuToken++; setThinking(false); cancelCharge(); if (clock) clock.stop(); lockUntil = Infinity;
       openOnline(); onlineView('<p class="on-wait">相手とつないでいます</p>');
       matched(m, kind, RULE);
     };
@@ -3891,7 +3903,7 @@
     try {
       const [list, me, f, sr, pi] = await Promise.all([Online.topRatings(50), loadRating(), loadFounders(), loadSeason(), loadPioneers()]);
       const rows = list.map((v, i) => `<li data-u="${v.u}"${v.u === Online.me() ? ' class="on-mine"' : ''}><span>${i + 1}</span><span class="rk-name">${nameHtml(v.name)}<span class="rk-sub">${tagHtml(v.u)}${v.u === DEV_UID || (v.u === Online.me() && isDev()) ? devBadge : founderBadge(f.list[v.u], true)}${seasonBadge(sr, v.u)}${pioneerBadge(pi.list[v.u])}${dojoBadge(v.cl)}${nonstopBadge(v.ns)}</span></span><span>${v.r}</span><small>${v.n || 0}局</small></li>`).join('');
-      onlineView(`<p class="on-set">ランクマッチ（9路）のレート上位 50 人。名前を押すと、直近 5 局の棋譜が見られます</p>
+      onlineView(`<p class="on-set">ランクマッチのレート上位 50 人（碁盤の大きさはまとめて 1 つのレート）。名前を押すと、直近 5 局の棋譜が見られます</p>
         <p class="on-founder on-season">${seasonLine(me, sr)}</p>
         <p class="on-founder">${founderLeft(f)}</p>
         <ol class="on-rank">${rows || '<li class="on-empty">まだ誰もいません</li>'}</ol>
@@ -3932,7 +3944,7 @@
   }
   async function onlineRandom(kind = 'random') {
     track(kind === 'rank' ? 'ランクマッチを探した' : 'ランダムマッチを探した');
-    const RULE = kind === 'rank' ? RANK_RULE : randomRule(), label = kind === 'rank' ? 'ランクマッチ' : 'ランダムマッチ';
+    const RULE = kind === 'rank' ? rankRule() : randomRule(), label = kind === 'rank' ? 'ランクマッチ' : 'ランダムマッチ';
     if (kind === 'rank') await loadRating();
     const view = (n) => onlineView(`<p class="on-wait">相手を探しています</p>
       <p class="on-set">${label}：${settingText(RULE)}</p>
@@ -3940,8 +3952,8 @@
       <p class="on-founder" id="on-founder" hidden></p>
       <p class="on-set" id="on-count">${n ? `${label}を開いている人：${n}人` : ''}</p>
       <div class="on-box" id="on-still" hidden><p class="on-box-title">まだ探しますか？</p><p class="on-set"><span id="on-still-n">30</span> 秒たつと、探すのをやめてホームに戻ります</p><button id="on-still-yes" class="accent">探し続ける</button></div>
-      <div id="on-cpu-box" hidden>${cpuLevelRow()}</div>
-      <button id="on-cpu" hidden>待っている間、CPU と対戦する${kind === 'random' && randomPlayed() < RANK_UNLOCK ? '<small>勝つとランクマッチまでの 1 局に数えます</small>' : ''}</button><button id="on-cancel">やめる</button>`);
+      <div id="on-cpu-box" hidden>${kind === 'rank' ? '' : cpuLevelRow()}</div>
+      <button id="on-cpu" hidden>${kind === 'rank' ? (lsGet(RANK_CPU_SAVE) ? '相手が来るまで、CPU とランク戦の続きをする<small>前に途中でやめた対局から。レートの動きは対人の半分</small>' : `相手が来るまで、CPU とランク戦（Lv${rankCpuLv()}）<small>勝つと次の Lv へ。レートの動きは対人の半分</small>`) : '待っている間、CPU と対戦する'}${kind === 'random' && randomPlayed() < RANK_UNLOCK ? '<small>勝つとランクマッチまでの 1 局に数えます</small>' : ''}</button><button id="on-cancel">やめる</button>`);
     view(0);
     $('#on-rules').onclick = () => openRulesFor(kind === 'rank');
     if (kind === 'rank' && !myFounder && !meIsDev()) loadFounders().then((f) => { const el = $('#on-founder'); if (el) { el.innerHTML = founderLeft(f); el.hidden = false; } });
@@ -3951,7 +3963,7 @@
       $('#on-cpu').hidden = false; $('#on-cpu-box').hidden = false; bindCpuLevelRow();
       // ランダムマッチの待ち時間は初級、ランクマッチの待ち時間は上級で
       $('#on-cpu').onclick = () => {
-        startOnlineCpu(kind === 'rank'); warmupCpu = kind === 'random';
+        if (kind === 'rank') startRankCpu(); else { startOnlineCpu(false); warmupCpu = true; }
         if (seekStop) { bgSeek = kind; renderBgPill(0); toast('CPU 戦の間も相手を探します。見つかったらお知らせします'); }
       };
     };
@@ -4078,7 +4090,7 @@
     net.opp = opp; net.before = { ...myRating };
     toast(`相手：${opp.name.replace(/[<>&]/g, '')}${opp.u ? ` #${playerTag(opp.u)}` : ''}（レート ${opp.r}）`);
     myRating.fresh = false;
-    myRating.r = eloNext(net.before, opp, false); myRating.n = net.before.n + 1; Object.assign(myRating, seasonCount(net.before)); saveRating();
+    myRating.r = eloNext(net.before, opp, false, RANK_K[net.settings.size] || 1); myRating.n = net.before.n + 1; Object.assign(myRating, seasonCount(net.before)); saveRating();
   }
   function onlineGameEnd(winner) {
     if (!net || net.ended === net.g) return;
@@ -4088,7 +4100,7 @@
     if (net.kind === 'random') { try { localStorage.setItem('destroy-go-random-played', randomPlayed() + 1); } catch (e) { /* 無視 */ } syncProfile(); }
     if (net.kind === 'rank' && net.opp && net.before) {
       const win = winner === net.color;
-      myRating.r = eloNext(net.before, net.opp, win); myRating.n = net.before.n + 1; Object.assign(myRating, seasonCount(net.before)); saveRating();
+      myRating.r = eloNext(net.before, net.opp, winner ? win : 0.5, RANK_K[net.settings.size] || 1); myRating.n = net.before.n + 1; Object.assign(myRating, seasonCount(net.before)); saveRating();
       lsSet('destroy-go-rank-played', '1');
       // 棋譜をランキングで見られるようにする（名前とレートも残す）
       if (kifu && kifu.moves.length) {
@@ -4099,7 +4111,7 @@
         Online.saveKifu(k).catch(() => {});
       }
       const d = myRating.r - net.before.r;
-      $('#m-rate').textContent = `レート ${net.before.r} → ${myRating.r}（${d >= 0 ? '+' : ''}${d}）`; // 結果の画面に出す
+      $('#m-rate').textContent = `レート ${net.before.r} → ${myRating.r}（${d >= 0 ? '+' : ''}${d}）${kText(net.settings.size) ? `・${kText(net.settings.size)}` : ''}`; // 結果の画面に出す
       $('#m-rate').className = d >= 0 ? 'up' : 'down';
       saveReminder('レートや名前');
       claimFounder();
@@ -4340,9 +4352,9 @@
   // ランクマッチは開放の条件をそろえるまで押せない（押すと、あと何が必要か案内する）
   function renderRankTop() {
     const open = rankOpen();
-    $('#rank-top-note').textContent = isBattleTime() ? '🔥 対戦タイム中' : `レートをかけて対戦`;
+    $('#rank-top-note').textContent = kText(rankSize()) ? `${isBattleTime() ? '🔥 ' : ''}今日は ${rankSize()}路・${kText(rankSize())}` : `${isBattleTime() ? '🔥 対戦タイム中' : 'レートをかけて対戦'}・今日は 9路`;
     if (myRating && !myRating.fresh) $('#home-me').innerHTML = `${nameHtml(myRating.name)}${isDev() ? devBadge : founderBadge(myFounder)}　レート ${myRating.r}`;
-    $('#btn-rank-top').title = 'デストロイルール・9路でレートをかけて対戦';
+    $('#btn-rank-top').title = `デストロイルール・今日は ${rankSize()}路でレートをかけて対戦（${RANK_DAYS}）`;
     $('#battle-note').textContent = isBattleTime() ? '🔥 いまは対戦タイム！ 人が集まりやすい時間です' : `🔥 人が集まりやすいのは、毎晩 ${BATTLE_FROM}〜${BATTLE_TO} 時の対戦タイム`;
     syncHomeTiles();
   }
@@ -4392,20 +4404,73 @@
       b.onclick = () => { lsSet('destroy-go-online-cpu-level', b.dataset.lv); $('#online-body').querySelectorAll('.on-lv button').forEach((x) => x.setAttribute('aria-pressed', x === b)); };
     });
   }
-  // adv：上級ルールにするか。9 路・置き石なしで始める
-  function startOnlineCpu(adv) {
-    $('#online-pop').hidden = true; clearStage();
+  // ランクマッチの CPU 戦を始める。途中で抜けても負けになるよう、先に「負け」で記録しておく（終局で直す）
+  // 人との対局に移って途中でやめた CPU 戦は、端末に残しておき、次の CPU 戦はその続きから始める
+  const RANK_CPU_SAVE = 'destroy-go-rank-cpu-save';
+  function startRankCpu() {
+    if (!myRating) return;
+    let sv = null;
+    try { sv = JSON.parse(lsGet(RANK_CPU_SAVE) || 'null'); } catch (e) { sv = null; }
+    const lv = sv ? sv.lv : rankCpuLv(), size = sv ? sv.size : rankSize();
+    startOnlineCpu(true, lv, size);
+    rankCpu = { lv, before: { ...myRating }, mult: sv ? sv.mult : RANK_K[size] * RANK_CPU_K, min: AUTO_MINUTES[size] };
+    const hc0 = humanColor;
+    if (sv) humanColor = sv.human;
+    newGame(); // 持ち時間を CPU 戦の分にして始め直す
+    humanColor = hc0;
+    if (sv) {
+      lsSet(RANK_CPU_SAVE, '');
+      // 打った手を並べ直し、HP・必殺技の残り・持ち時間を戻す
+      for (const mv of sv.moves) { if (mv.p < 0) game.pass(); else { const [x, y] = game.xy(mv.p); game.play(x, y); } }
+      kifu.moves = sv.moves;
+      if (dstate) dstate.restore({ ...sv.d, credited: { [BLACK]: sv.d.credited[BLACK], [WHITE]: sv.d.credited[WHITE] } });
+      clock.remain = { ...sv.remain };
+      cpuToken++; setThinking(false); clock.start(game.turn);
+      renderHp(); resetEyes(); updatePanels(); draw();
+      maybeCpuTurn();
+    }
+    myRating.fresh = false;
+    myRating.r = eloNext(rankCpu.before, { r: RANK_CPU_RATE[lv] }, false, rankCpu.mult); myRating.n = rankCpu.before.n + 1; Object.assign(myRating, seasonCount(rankCpu.before)); saveRating();
+    track(`ランクマッチの CPU 戦 Lv${lv}`);
+    toast(sv ? `前の CPU 戦（Lv${lv}・${size}路）の続きから始めます` : `CPU とランク戦：Lv${lv}（レート ${RANK_CPU_RATE[lv]}）。レートの動きは対人の半分です`);
+  }
+  function rankCpuEnd(winner) {
+    const rc = rankCpu;
+    if (!rc || rc.ended) return;
+    rc.ended = true;
+    const win = !!winner && isMine(winner);
+    myRating.r = eloNext(rc.before, { r: RANK_CPU_RATE[rc.lv] }, winner ? win : 0.5, rc.mult); myRating.n = rc.before.n + 1; Object.assign(myRating, seasonCount(rc.before)); saveRating();
+    if (win && rc.lv < 9) lsSet('destroy-go-rank-cpu-lv', rc.lv + 1);
+    const d = myRating.r - rc.before.r;
+    $('#m-rate').textContent = `レート ${rc.before.r} → ${myRating.r}（${d >= 0 ? '+' : ''}${d}）・CPU 戦は変動半分${win && rc.lv < 9 ? `　次は Lv${rc.lv + 1}` : ''}`;
+    $('#m-rate').className = d >= 0 ? 'up' : 'down';
+    $('#btn-again').textContent = `CPU とランク戦（Lv${rankCpuLv()}）`;
+  }
+  // 途中でオンラインの対局に移るとき：まだ終わっていない CPU 戦は、とっておいて次の CPU 戦で続きから（それまでレートは前のまま）
+  function dropRankCpu() {
+    if (rankCpu && !rankCpu.ended && myRating && phase === 'play' && game && kifu) {
+      const d = dstate ? dstate.snapshot() : null;
+      if (d) d.credited = { [BLACK]: [...d.credited[BLACK]], [WHITE]: [...d.credited[WHITE]] };
+      lsSet(RANK_CPU_SAVE, JSON.stringify({ lv: rankCpu.lv, size: SIZE, mult: rankCpu.mult, human: otherColor(cpuSide), moves: kifu.moves, d,
+        remain: { [BLACK]: clock.remaining(BLACK), [WHITE]: clock.remaining(WHITE) } }));
+      Object.assign(myRating, rankCpu.before); saveRating();
+    }
+    rankCpu = null;
+  }
+  // adv：上級ルールにするか。置き石なしで始める
+  function startOnlineCpu(adv, lv = onlineCpuLevel(), size = adv ? rankSize() : 9) {
+    $('#online-pop').hidden = true; clearStage(); rankCpu = null;
     $('#opp-chips .chip[data-opp="cpu"]').click();
-    $(`#level-chips .chip[data-level="${onlineCpuLevel()}"]`).click();
+    $(`#level-chips .chip[data-level="${lv}"]`).click();
     $('#hc-chips .chip[data-hc="0"]').click();
-    $('#size-chips .chip[data-size="9"]').click();
+    $(`#size-chips .chip[data-size="${size}"]`).click(); // ランクマッチの練習は、今日の碁盤で
     $('#mode-chips .chip[data-mode="destroy"]').click();
-    $('#dlevel-chips .chip[data-level="advanced"]').click(); void adv; // デストロイルールは 1 つ
+    $('#dlevel-chips .chip[data-level="advanced"]').click(); // デストロイルールは 1 つ
     FX.unlock(); newGame();
   }
   // ランクマッチの案内：開くまでの条件と、上級ルールで加わること。初めて入る前にも 1 回出す
   const ADV_POINTS = [
-    ['ため撃ち', '取れる手を長押しして MAX まで溜めるとダメージ 1.5 倍。ランクマッチ（9路）では 1 局 1 回だけの必殺技（⚡ が残りの回数）'],
+    ['ため撃ち', '取れる手を長押しして MAX まで溜めるとダメージ 1.5 倍。1 局の回数が決まった必殺技（9路 1 回・13路 2 回・19路 3 回。⚡ が残りの回数）'],
     ['背水', '自分の HP が 4 分の 1 以下だと 1.2 倍'],
     ['コンボ', '続けて取ると倍率が上がる'],
     ['ラストスパート', '終盤（2 人の残り時間が少ない・盤が 7 割埋まった）はダメージが増える'],
@@ -4417,7 +4482,7 @@
     const head = !btn ? `<p class="on-rule">ランクマッチまで：<b>${rankLockText()}</b></p>`
       : !open ? '<p class="on-rule">あと 1 つ！<b>上級ルールの CPU 戦で 1 勝</b>すると、ランクマッチに入れます。</p>' : '';
     onlineView(`<p class="on-title">🏆 ランクマッチ（デストロイルール）</p>
-      ${head}<p>ランクマッチは<b>デストロイルール・9路</b>で、レートをかけて戦います。石を取ると相手の HP にダメージ、HP を 0 にしたら勝ち。さらに次の決まりがあります。</p>
+      ${head}<p>ランクマッチは<b>デストロイルール</b>で、レートをかけて戦います。碁盤は曜日で変わり、<b>${RANK_DAYS}</b>（今日は <b>${rankSize()}路</b>）です。レートの動きは 13路で 1.5 倍、19路で 2 倍。相手が見つからないときは、CPU とランク戦もできます（Lv1 から、勝つと次の Lv。レートの動きは対人の半分）。石を取ると相手の HP にダメージ、HP を 0 にしたら勝ち。さらに次の決まりがあります。</p>
       <ul class="on-list">${ADV_POINTS.map(([k, d]) => `<li><b>${k}</b>：${d}</li>`).join('')}</ul>
       <p class="on-rule">ランクマッチでは<b>死に石を判定しません</b>。相手の地に残った死んでいる石は、パスする前に取りきろう（取ればダメージにもなる）。</p>
       ${open ? '<button class="accent" id="on-rank-go">わかった、ランクマッチへ</button>' : ''}
