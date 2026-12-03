@@ -3169,7 +3169,7 @@
   // アップデートのお知らせ：前から遊んでいる人に、変わったところを 1 回だけ出す（はじめての人には出さない）
   const NEWS = { id: '2026-12-03', items: [
     '<b>ランクマッチの碁盤が曜日で変わる</b>ようになりました：<b>月〜木は 9路・金曜 18 時〜土曜は 13路・日曜は 19路</b>（持ち時間は 3・5・7 分）。レートの動きは <b>13路で 1.5 倍・19路で 2 倍</b>',
-    'ランクマッチで相手が見つからないときは、<b>CPU とランク戦</b>ができます（Lv1 から、勝つと次の Lv へ。レートの動きは対人の半分）',
+    'ランクマッチで相手が見つからないときは、<b>CPU とランク戦</b>ができます（Lv1 から、勝つと次の Lv へ・3 連敗で 1 つ下がる。レートの動きは対人の半分）',
     '<b>破壊の迷宮</b>のメンテナンスが終わり、<b>B1F〜B9F・ノンストップ潜行・深淵層</b>が全部遊べるようになりました',
     '<b>B6F から下の CPU は、本物の囲碁 AI「KataGo」</b>が考えます（はじめに約 6MB をダウンロード）。B9F の魔王は本気です',
   ] };
@@ -4440,9 +4440,15 @@
     rc.ended = true;
     const win = !!winner && isMine(winner);
     myRating.r = eloNext(rc.before, { r: RANK_CPU_RATE[rc.lv] }, winner ? win : 0.5, rc.mult); myRating.n = rc.before.n + 1; Object.assign(myRating, seasonCount(rc.before)); saveRating();
-    if (win && rc.lv < 9) lsSet('destroy-go-rank-cpu-lv', rc.lv + 1);
+    // 勝てば次の Lv。3 回続けて負けたら 1 つ下げる（勝てない Lv とずっと戦わなくていいように）
+    const lose = winner && !win ? (+lsGet('destroy-go-rank-cpu-lose') || 0) + 1 : 0;
+    let next = rc.lv;
+    if (win && rc.lv < 9) next = rc.lv + 1;
+    if (lose >= 3 && rc.lv > 1) next = rc.lv - 1;
+    lsSet('destroy-go-rank-cpu-lv', next); lsSet('destroy-go-rank-cpu-lose', lose >= 3 ? 0 : lose);
     const d = myRating.r - rc.before.r;
-    $('#m-rate').textContent = `レート ${rc.before.r} → ${myRating.r}（${d >= 0 ? '+' : ''}${d}）・CPU 戦は変動半分${win && rc.lv < 9 ? `　次は Lv${rc.lv + 1}` : ''}`;
+    const note = next > rc.lv ? `次は Lv${next}` : next < rc.lv ? `3 連敗なので次は Lv${next}` : lose && rc.lv > 1 ? `あと ${3 - lose} 敗で Lv${rc.lv - 1} に下がる` : '';
+    $('#m-rate').textContent = `レート ${rc.before.r} → ${myRating.r}（${d >= 0 ? '+' : ''}${d}）・CPU 戦は変動半分${note ? `　${note}` : ''}`;
     $('#m-rate').className = d >= 0 ? 'up' : 'down';
     $('#btn-again').textContent = `CPU とランク戦（Lv${rankCpuLv()}）`;
   }
@@ -4482,7 +4488,7 @@
     const head = !btn ? `<p class="on-rule">ランクマッチまで：<b>${rankLockText()}</b></p>`
       : !open ? '<p class="on-rule">あと 1 つ！<b>上級ルールの CPU 戦で 1 勝</b>すると、ランクマッチに入れます。</p>' : '';
     onlineView(`<p class="on-title">🏆 ランクマッチ（デストロイルール）</p>
-      ${head}<p>ランクマッチは<b>デストロイルール</b>で、レートをかけて戦います。碁盤は曜日で変わり、<b>${RANK_DAYS}</b>（今日は <b>${rankSize()}路</b>）です。レートの動きは 13路で 1.5 倍、19路で 2 倍。相手が見つからないときは、CPU とランク戦もできます（Lv1 から、勝つと次の Lv。レートの動きは対人の半分）。石を取ると相手の HP にダメージ、HP を 0 にしたら勝ち。さらに次の決まりがあります。</p>
+      ${head}<p>ランクマッチは<b>デストロイルール</b>で、レートをかけて戦います。碁盤は曜日で変わり、<b>${RANK_DAYS}</b>（今日は <b>${rankSize()}路</b>）です。レートの動きは 13路で 1.5 倍、19路で 2 倍。相手が見つからないときは、CPU とランク戦もできます（Lv1 から、勝つと次の Lv・3 連敗で 1 つ下がる。レートの動きは対人の半分）。石を取ると相手の HP にダメージ、HP を 0 にしたら勝ち。さらに次の決まりがあります。</p>
       <ul class="on-list">${ADV_POINTS.map(([k, d]) => `<li><b>${k}</b>：${d}</li>`).join('')}</ul>
       <p class="on-rule">ランクマッチでは<b>死に石を判定しません</b>。相手の地に残った死んでいる石は、パスする前に取りきろう（取ればダメージにもなる）。</p>
       ${open ? '<button class="accent" id="on-rank-go">わかった、ランクマッチへ</button>' : ''}
